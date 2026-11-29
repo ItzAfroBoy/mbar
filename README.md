@@ -20,6 +20,13 @@ A shitty multi-line bar for Go
 go get github.com/ItzAfroBoy/mbar@latest
 ```
 
+## Features
+
+[x] Multi-bar support (obviously)
+[x] Handles terminal resize
+[x] Compatible with io.Writer
+[x] Calculates throughput & ETA of completion
+
 ## [Example](https://github.com/ItzAfroBoy/mbar/blob/main/bar_test.go)
 
 ```go

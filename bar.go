@@ -10,9 +10,10 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
-	"golang.org/x/term"
+	tsize "github.com/kopoli/go-terminal-size"
 )
 
+// Represents an instance of MBar
 type MBar struct {
 	// Number of bars
 	NumBars int
@@ -24,6 +25,7 @@ type MBar struct {
 	update chan bool
 }
 
+// Represents a bar in an instance of MBar
 type Bar struct {
 	// Title of the bar
 	Title string
@@ -45,6 +47,7 @@ type Bar struct {
 	update chan bool
 }
 
+// Bar config options
 type Config struct {
 	ShowTime  bool
 	ShowSpeed bool
@@ -88,6 +91,19 @@ func calculateStats(bar *Bar) string {
 	return ""
 }
 
+// Writes the bar to the terminal
+func (m *MBar) writeBar() {
+	var buf strings.Builder
+	if m.NumBars > 0 {
+		for _, b := range m.bars {
+			buf.WriteString(b.content)
+			buf.WriteString("\n")
+		}
+		buf.WriteString(fmt.Sprintf("\033[%dA\r", m.NumBars))
+		fmt.Fprint(os.Stdout, buf.String())
+	}
+}
+
 // Returns a new nulti-bar instance
 func NewMBar(config Config) *MBar {
 	return &MBar{Config: config, update: make(chan bool)}
@@ -105,7 +121,7 @@ func (b *Bar) genBar(n int) error {
 		b.startTime = time.Now()
 	}
 	b.currentSize = b.currentSize + n
-	w, _, err := term.GetSize(int(os.Stdout.Fd()))
+	s, err := tsize.GetSize()
 	percent := calculateProgress(b.currentSize, b.Size)
 	stats := calculateStats(b)
 	if b.Config.ShowSize {
@@ -113,7 +129,7 @@ func (b *Bar) genBar(n int) error {
 	} else {
 		suffix = ""
 	}
-	barSize, barProg := calculateBarProgress(w, percent, len(stats), len(suffix), len(b.Title), 3)
+	barSize, barProg := calculateBarProgress(s.Width, percent, len(stats), len(suffix), len(b.Title), 3)
 	b.content = fmt.Sprintf("\033[K%s [%s%s]%s%s", b.Title, strings.Repeat("#", barProg), strings.Repeat("-", barSize-barProg), stats, suffix)
 
 	return err
@@ -135,15 +151,18 @@ func (b *Bar) Write(p []byte) (n int, err error) {
 // BUG(Brett): Fonts with ligitures enabled may have unexpected behaviour
 func (m *MBar) Start() {
 	go func() {
-		for range m.update {
-			var buf strings.Builder
-			if m.NumBars > 0 {
-				for _, b := range m.bars {
-					buf.WriteString(b.content)
-					buf.WriteString("\n")
+		limiter := time.Tick(50 * time.Millisecond)
+		sc, _ := tsize.NewSizeListener()
+		defer sc.Close()
+		for range limiter {
+			select {
+			case <-m.update:
+				m.writeBar()
+			case <-sc.Change:
+				for _, bar := range m.bars {
+					bar.genBar(0)
 				}
-				buf.WriteString(fmt.Sprintf("\033[%dA\r", m.NumBars))
-				fmt.Fprint(os.Stdout, buf.String())
+				m.writeBar()
 			}
 		}
 	}()
